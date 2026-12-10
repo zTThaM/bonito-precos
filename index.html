@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.github.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" content="#103D30">
   <title>Bonito Fertilizantes · Consulta de preços</title>
   <link rel="icon" href="logo.png">
@@ -52,7 +52,12 @@
       <div class="meta">
         <span id="count"></span>
         <span id="updated" class="muted"></span>
+        <span class="tools">
+          <button id="enable-edit" class="small" type="button" hidden>Ativar edição</button>
+          <button id="new-product" class="small accent" type="button" hidden>+ Novo produto</button>
+        </span>
       </div>
+      <p id="edit-hint" class="hint" hidden>Toque em um produto para alterar preço, estoque ou dados.</p>
       <div class="card list">
         <div class="list-head" aria-hidden="true">
           <span>Produto</span><span>Embalagem</span><span class="right">Preço</span>
@@ -66,5 +71,75 @@
       <p id="status-text"></p>
     </section>
   </main>
+
+  <!-- Cadastro / edição de produto -->
+  <dialog id="product-dialog" class="sheet" aria-labelledby="pd-title">
+    <form id="product-form" method="dialog" novalidate>
+      <h2 id="pd-title">Novo produto</h2>
+      <p id="pd-sub" class="muted small-text"></p>
+      <label for="f-name">Nome do produto</label>
+      <input id="f-name" maxlength="120" autocomplete="off" required>
+      <div class="grid2">
+        <div>
+          <label for="f-pack">Embalagem</label>
+          <input id="f-pack" maxlength="40" autocomplete="off" placeholder="Ex.: Saco 50 kg" list="packs">
+        </div>
+        <div>
+          <label for="f-cat">Categoria</label>
+          <input id="f-cat" maxlength="60" autocomplete="off" list="cats">
+        </div>
+        <div>
+          <label for="f-price">Preço de venda (R$)</label>
+          <input id="f-price" inputmode="decimal" autocomplete="off" placeholder="0,00" required>
+        </div>
+        <div>
+          <label for="f-stock">Estoque (unidades)</label>
+          <input id="f-stock" inputmode="numeric" autocomplete="off" placeholder="0">
+        </div>
+        <div>
+          <label for="f-min">Avisar quando chegar a</label>
+          <input id="f-min" inputmode="numeric" autocomplete="off" placeholder="Opcional">
+        </div>
+        <div>
+          <label for="f-barcode">Código de barras</label>
+          <input id="f-barcode" maxlength="48" autocomplete="off" placeholder="Opcional">
+        </div>
+      </div>
+      <datalist id="packs"></datalist>
+      <datalist id="cats"></datalist>
+      <p id="pd-error" class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="pd-delete" class="danger" type="button" hidden>Excluir</button>
+        <span class="spacer"></span>
+        <button id="pd-cancel" type="button">Cancelar</button>
+        <button id="pd-save" class="accent" type="submit">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Ativar edição (token do GitHub, guardado cifrado no catálogo) -->
+  <dialog id="token-dialog" class="sheet" aria-labelledby="td-title">
+    <form id="token-form" method="dialog" novalidate>
+      <h2 id="td-title">Ativar edição pelo site</h2>
+      <p class="muted small-text">Para gravar alterações, o site precisa de uma chave de acesso do GitHub
+        com permissão só para o repositório do site. Ela fica guardada criptografada junto com o catálogo,
+        e só abre com usuário e senha.</p>
+      <ol class="steps">
+        <li>Abra <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">github.com → novo token</a> (entre na conta dona do site).</li>
+        <li>Em <b>Repository access</b>, escolha <b>Only select repositories</b> e marque <b>bonito-precos</b>.</li>
+        <li>Em <b>Permissions → Contents</b>, escolha <b>Read and write</b>. Gere e copie o token.</li>
+      </ol>
+      <label for="f-token">Token do GitHub</label>
+      <input id="f-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+      <p id="td-error" class="error" role="alert" hidden></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button id="td-cancel" type="button">Cancelar</button>
+        <button id="td-save" class="accent" type="submit">Ativar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
