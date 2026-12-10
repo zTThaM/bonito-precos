@@ -60,7 +60,19 @@ function localStamp() {
 }
 
 /* ------------------------------------------------------------ leitura */
+/* Versão mais nova do catálogo: direto do GitHub (o repositório é público e o
+   arquivo é cifrado); se a API não responder, usa a cópia publicada do site,
+   que pode levar alguns minutos para se atualizar. */
 async function fetchEnvelope() {
+  try {
+    return (await fetchFresh(editor || {})).env;
+  } catch (e) {
+    if (e.message === "format") throw e;
+    return fetchPublished();
+  }
+}
+
+async function fetchPublished() {
   const resp = await fetch(CATALOG_URL + "?t=" + Date.now(), { cache: "no-store", credentials: "omit" });
   if (resp.status === 404) throw new Error("not-published");
   if (!resp.ok) throw new Error("network");
@@ -81,7 +93,7 @@ async function gh(w, method, body) {
     resp = await fetch(url, {
       method, cache: "no-store", credentials: "omit",
       headers: {
-        Authorization: "Bearer " + w.token,
+        ...(w.token ? { Authorization: "Bearer " + w.token } : {}),
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         ...(body ? { "Content-Type": "application/json" } : {}),
@@ -285,17 +297,7 @@ function logout() {
    ser republicado); sem ela, a cópia publicada. */
 async function loadLatest(quiet) {
   try {
-    let opened = await openCatalog(await fetchEnvelope(), session.uid, session.kek);
-    const w = opened.catalog.w && opened.catalog.w.token ? opened.catalog.w : editor;
-    if (w) {
-      try {
-        const fresh = await fetchFresh(w);
-        opened = await openCatalog(fresh.env, session.uid, session.kek);
-      } catch (e) {
-        if (e.message === "denied") throw e; // acesso removido
-        /* sem API: fica com a cópia publicada */
-      }
-    }
+    const opened = await openCatalog(await fetchEnvelope(), session.uid, session.kek);
     loadCatalog(opened.catalog);
     return true;
   } catch (e) {
