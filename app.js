@@ -1,4 +1,4 @@
-/* Consulta e edição de preços — Bonito Fertilizantes.
+/* Preço Fácil no site — Bonito Fertilizantes.
  *
  * O catálogo chega cifrado (AES-256-GCM). A senha de cada usuário gera, com
  * PBKDF2-SHA256, a chave que abre a chave do catálogo. Tudo acontece neste
@@ -150,10 +150,16 @@ async function sealCatalog(env, dek, catalog) {
   return { ...env, iv: toB64(iv), data: toB64(ct) };
 }
 
+
 /* ------------------------------------------------------------- telas */
+let filter = "all";      // all | baixo | esgotado (como os indicadores do programa)
+let selected = null;     // código do produto selecionado
+let found = [];
+
 function show(section) {
   for (const id of ["login", "catalog", "status"]) $(id).hidden = id !== section;
-  $("logout").hidden = section !== "catalog";
+  $("head-actions").hidden = section !== "catalog";
+  $("enable-bar").hidden = section !== "catalog" || !!editor;
 }
 function showStatus(text) {
   $("status-text").textContent = text;
@@ -170,11 +176,14 @@ function toast(text, bad) {
   t.classList.toggle("bad", !!bad);
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 6000 : 3500);
+  toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 6000 : 4000);
 }
 
 function formatPrice(cents) {
   return "R$ " + (cents / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function formatUnits(n) {
+  return n.toLocaleString("pt-BR") + (n === 1 ? " unidade" : " unidades");
 }
 function formatUpdated(iso) {
   const d = new Date(iso);
@@ -188,6 +197,12 @@ function statusOf(p) {
   if (p.m !== null && p.m !== undefined && p.q <= p.m) return "baixo";
   return "ok";
 }
+function displayName(p) {
+  return p.e ? `${p.n} · ${p.e}` : p.n;
+}
+function short(text, n = 40) {
+  return text.length <= n ? text : text.slice(0, n - 1) + "…";
+}
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -196,46 +211,130 @@ function el(tag, cls, text) {
   return e;
 }
 
+function searchProducts(term) {
+  const tokens = normalize(term).split(" ").filter(Boolean);
+  let list = products.filter((p) => tokens.every((t) => p._key.includes(t)));
+  const compact = term.replace(/\s/g, "").toUpperCase();
+  if (compact) {
+    // Leitor de código de barras ou código exato: esse produto vem primeiro.
+    const exact = list.filter((p) => (p.b || "").toUpperCase() === compact || (p.c || "").toUpperCase() === compact);
+    if (exact.length) list = [...exact, ...list.filter((p) => !exact.includes(p))];
+  }
+  return list;
+}
+
 function render() {
-  const tokens = normalize($("search").value).split(" ").filter(Boolean);
+  const term = $("search").value;
+  const matches = searchProducts(term);
+  const counts = { all: products.length, baixo: 0, esgotado: 0 };
+  for (const p of products) {
+    const st = statusOf(p);
+    if (st === "baixo") counts.baixo++;
+    else if (st === "esgotado") counts.esgotado++;
+  }
+  $("n-all").textContent = counts.all.toLocaleString("pt-BR");
+  $("n-low").textContent = counts.baixo.toLocaleString("pt-BR");
+  $("n-out").textContent = counts.esgotado.toLocaleString("pt-BR");
+  document.querySelectorAll(".stat").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.filter === filter)));
+
+  found = filter === "all" ? matches : matches.filter((p) => statusOf(p) === filter);
+  if (!found.some((p) => p.c === selected)) selected = found.length ? found[0].c : null;
+
   const list = $("results");
   list.replaceChildren();
-  const found = products.filter((p) => tokens.every((t) => p._key.includes(t)));
-  for (const p of found.slice(0, 300)) {
-    const li = el("li", "row");
+  for (const p of found.slice(0, 500)) {
+    const st = statusOf(p);
+    const li = el("li", "row" + (p.c === selected ? " selected" : ""));
+    li.dataset.code = p.c;
+    li.setAttribute("role", "option");
+    li.setAttribute("aria-selected", String(p.c === selected));
+    li.tabIndex = p.c === selected ? 0 : -1;
     const info = el("div", "info");
     info.append(el("div", "name", p.n));
     const meta = ["Cód. " + p.c];
     if (p.g) meta.push(p.g);
-    if (editor && typeof p.q === "number") meta.push("Estoque: " + p.q.toLocaleString("pt-BR"));
     info.append(el("div", "code", meta.join("  ·  ")));
     if (p.e) info.append(el("div", "pack-inline", p.e));
     li.append(info);
-    li.append(el("div", "pack", p.e || ""));
-    const priceBox = el("div", "pricebox");
-    priceBox.append(el("div", "price", formatPrice(p.v)));
-    const st = statusOf(p);
-    if (st === "esgotado") priceBox.append(el("span", "badge out", "Esgotado"));
-    else if (st === "baixo") priceBox.append(el("span", "badge low", "Últimas unidades"));
-    li.append(priceBox);
-    if (editor) {
-      li.tabIndex = 0;
-      li.setAttribute("role", "button");
-      li.setAttribute("aria-label", `Editar ${p.n}${p.e ? " " + p.e : ""}`);
-      li.addEventListener("click", () => openProduct(p.c));
-      li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openProduct(p.c); } });
-    }
+    li.append(el("div", "pack", p.e || "—"));
+    const stockBox = el("div", "stockbox");
+    if (typeof p.q === "number") stockBox.append(el("div", "stock " + st, p.q.toLocaleString("pt-BR") + " un."));
+    if (st === "esgotado") stockBox.append(el("span", "badge out", "Esgotado"));
+    else if (st === "baixo") stockBox.append(el("span", "badge low", "Estoque baixo"));
+    li.append(stockBox);
+    li.append(el("div", "price", formatPrice(p.v)));
     list.append(li);
   }
+
   const n = found.length;
-  $("count").textContent = tokens.length
-    ? `${n} ${n === 1 ? "resultado" : "resultados"}`
-    : `${n} ${n === 1 ? "produto" : "produtos"}`;
-  const empty = $("empty");
-  empty.hidden = n > 0;
-  empty.textContent = products.length === 0
-    ? (editor ? "Nenhum produto cadastrado. Use “+ Novo produto”." : "Nenhum produto publicado ainda.")
-    : "Nenhum produto encontrado. Confira a digitação.";
+  $("count").textContent = `${n} ${n === 1 ? "produto" : "produtos"}` +
+    (term.trim() || filter !== "all" ? ` de ${products.length}` : "");
+  showEmpty(term.trim(), n);
+  updateActionBar();
+}
+
+function showEmpty(term, n) {
+  const box = $("empty");
+  box.hidden = n > 0;
+  if (n > 0) return;
+  const btn = $("empty-btn");
+  btn.hidden = !editor;
+  if (term) {
+    $("empty-title").textContent = `Nenhum produto encontrado para “${short(term, 50)}”`;
+    $("empty-text").textContent = filter !== "all"
+      ? "Um filtro de estoque está ativo. Toque em “Produtos” para ver o catálogo completo."
+      : (editor ? "Confira a digitação ou cadastre este produto agora." : "Confira a digitação.");
+    btn.textContent = `+ Cadastrar “${short(term)}”`;
+  } else if (filter === "baixo") {
+    $("empty-title").textContent = "Nenhum produto com estoque baixo";
+    $("empty-text").textContent = "Tudo certo por aqui.";
+    btn.hidden = true;
+  } else if (filter === "esgotado") {
+    $("empty-title").textContent = "Nenhum produto esgotado";
+    $("empty-text").textContent = "Tudo certo por aqui.";
+    btn.hidden = true;
+  } else {
+    $("empty-title").textContent = "Nenhum produto cadastrado ainda";
+    $("empty-text").textContent = editor
+      ? "Comece cadastrando os produtos da loja com nome, preço e quantidade."
+      : "Os produtos aparecem aqui quando a loja cadastrar.";
+    btn.textContent = "+ Cadastrar produto";
+  }
+}
+
+function currentProduct() {
+  return products.find((p) => p.c === selected) || null;
+}
+
+function updateActionBar() {
+  const p = currentProduct();
+  if (!p) {
+    $("sel-name").textContent = "Nenhum produto selecionado";
+    $("sel-detail").textContent = editor ? "Selecione um item da lista para dar entrada, saída ou editar."
+      : "Selecione um item da lista para ver os detalhes.";
+  } else {
+    $("sel-name").textContent = displayName(p);
+    const parts = ["Cód. " + p.c, formatPrice(p.v)];
+    if (typeof p.q === "number") parts.push("Estoque: " + formatUnits(p.q));
+    if (p.m !== null && p.m !== undefined) parts.push("aviso em " + p.m.toLocaleString("pt-BR"));
+    $("sel-detail").textContent = parts.join("  ·  ");
+  }
+  $("btn-in").disabled = !p;
+  $("btn-out").disabled = !p || !(p.q > 0);
+  $("btn-out").title = p && !(p.q > 0) ? "Produto esgotado: não há o que dar saída." : "";
+  $("btn-edit").disabled = !p;
+}
+
+function select(code, focus) {
+  selected = code;
+  document.querySelectorAll("#results .row").forEach((li) => {
+    const on = li.dataset.code === code;
+    li.classList.toggle("selected", on);
+    li.setAttribute("aria-selected", String(on));
+    li.tabIndex = on ? 0 : -1;
+    if (on && focus) { li.focus(); li.scrollIntoView({ block: "nearest" }); }
+  });
+  updateActionBar();
 }
 
 function loadCatalog(catalog) {
@@ -245,10 +344,8 @@ function loadCatalog(catalog) {
   }));
   products.sort((a, b) => normalize(a.n + " " + a.e).localeCompare(normalize(b.n + " " + b.e), "pt-BR"));
   $("updated").textContent = formatUpdated(catalog.updated);
-  $("new-product").hidden = !editor;
-  $("enable-edit").hidden = !!editor;
-  $("edit-hint").hidden = !editor;
-  $("catalog").classList.toggle("editable", !!editor);
+  document.body.classList.toggle("can-edit", !!editor);
+  $("enable-bar").hidden = $("catalog").hidden || !!editor;
   fillSuggestions();
   render();
 }
@@ -284,17 +381,18 @@ function logout() {
   session = null;
   editor = null;
   products = [];
+  selected = null;
+  filter = "all";
+  document.body.classList.remove("can-edit");
   $("results").replaceChildren();
   $("search").value = "";
   $("pass").value = "";
   clearInterval(refreshTimer);
-  for (const d of ["product-dialog", "token-dialog"]) if ($(d).open) $(d).close();
+  for (const d of document.querySelectorAll("dialog")) if (d.open) d.close();
   show("login");
   $("user").focus();
 }
 
-/* Lê o catálogo: com a edição ativada, direto do GitHub (sem esperar o site
-   ser republicado); sem ela, a cópia publicada. */
 async function loadLatest(quiet) {
   try {
     const opened = await openCatalog(await fetchEnvelope(), session.uid, session.kek);
@@ -313,11 +411,14 @@ function handleLoadError(e) {
   else showStatus("Não foi possível carregar o catálogo. Verifique a internet e recarregue a página.");
 }
 
+function anyDialogOpen() {
+  return [...document.querySelectorAll("dialog")].some((d) => d.open);
+}
+
 function startAutoRefresh() {
   clearInterval(refreshTimer);
   refreshTimer = setInterval(() => {
-    const dialogOpen = $("product-dialog").open || $("token-dialog").open;
-    if (document.visibilityState === "visible" && !dialogOpen && !busy) loadLatest(true);
+    if (document.visibilityState === "visible" && !anyDialogOpen() && !busy) loadLatest(true);
   }, REFRESH_MS);
 }
 
@@ -336,12 +437,12 @@ async function onLogin(ev) {
     const entry = env.users.find((u) => u.id === uid);
     // Mesmo sem usuário, deriva uma chave: a resposta leva o mesmo tempo.
     const kek = await deriveKek(password, entry || { salt: env.users[0] ? env.users[0].salt : "AAAAAAAAAAAAAAAAAAAAAA==", iterations: 600000 });
-    await openCatalog(env, uid, kek);
+    const opened = await openCatalog(env, uid, kek);
     session = { uid, kek };
     saveSession(uid, kek);
     $("pass").value = "";
-    await loadLatest(false);
     show("catalog");
+    loadCatalog(opened.catalog);
     startAutoRefresh();
     $("search").focus();
   } catch (e) {
@@ -386,7 +487,7 @@ async function commitChange(w, mutate, message) {
     const { env, sha } = await fetchFresh(w);
     const { catalog, dek } = await openCatalog(env, session.uid, session.kek);
     catalog.products = catalog.products || [];
-    mutate(catalog);
+    const result = mutate(catalog);
     for (const p of catalog.products) p.s = statusOf(p);
     catalog.updated = localStamp();
     const sealed = await sealCatalog(env, dek, catalog);
@@ -397,7 +498,7 @@ async function commitChange(w, mutate, message) {
       throw e;
     }
     loadCatalog(catalog);
-    return;
+    return result;
   }
   throw new Error("conflict");
 }
@@ -416,22 +517,34 @@ function parseCount(text, optional) {
   return parseInt(t, 10);
 }
 
+function setBusy(on, buttonId, label) {
+  busy = on;
+  const b = $(buttonId);
+  b.disabled = on;
+  b.textContent = label;
+}
+
+/* --- cadastro / edição */
 function formError(text, field) {
   $("pd-error").textContent = text;
   $("pd-error").hidden = !text;
-  if (field) { $(field).focus(); $(field).select && $(field).select(); }
+  if (field) { $(field).focus(); if ($(field).select) $(field).select(); }
 }
 
-function openProduct(code) {
+function openProduct(code, initialName) {
+  if (!editor) return;
   const p = code ? products.find((x) => x.c === code) : null;
   editing = p || null;
-  $("pd-title").textContent = p ? "Editar produto" : "Novo produto";
-  $("pd-sub").textContent = p ? "Cód. " + p.c : "O código é criado automaticamente.";
-  $("f-name").value = p ? p.n : clean($("search").value);
+  $("pd-title").textContent = p ? "Editar produto" : "Cadastrar produto";
+  $("pd-sub").textContent = p ? `Cód. ${p.c}  ·  Estoque atual: ${formatUnits(p.q || 0)}` : "O código é criado automaticamente.";
+  $("f-name").value = p ? p.n : clean(initialName || "");
   $("f-pack").value = p ? p.e || "" : "";
   $("f-cat").value = p ? p.g || "" : "";
   $("f-price").value = p ? (p.v / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : "";
   $("f-stock").value = p && typeof p.q === "number" ? String(p.q) : "";
+  $("f-stock").disabled = !!p;
+  $("f-stock-label").textContent = p ? "Estoque atual" : "Quantidade em estoque";
+  $("f-stock-hint").hidden = !p;
   $("f-min").value = p && p.m !== null && p.m !== undefined ? String(p.m) : "";
   $("f-barcode").value = p ? p.b || "" : "";
   $("pd-delete").hidden = !p;
@@ -440,7 +553,7 @@ function openProduct(code) {
   (p ? $("f-price") : $("f-name")).focus();
 }
 
-function readForm() {
+function readForm(isNew) {
   const name = clean($("f-name").value);
   const pack = clean($("f-pack").value);
   const cat = clean($("f-cat").value);
@@ -451,19 +564,21 @@ function readForm() {
   if (!name) throw new UserError("Informe o nome do produto.", "f-name");
   if (!(price > 0)) throw new UserError("Informe um preço de venda maior que zero (ex.: 34,50).", "f-price");
   if (price > MAX_PRICE_CENTS) throw new UserError("Preço muito alto. Confira o valor digitado.", "f-price");
-  if (Number.isNaN(stock) || stock > MAX_QUANTITY) throw new UserError("O estoque deve ser um número inteiro, 0 ou mais.", "f-stock");
+  if (isNew && (Number.isNaN(stock) || stock > MAX_QUANTITY)) throw new UserError("A quantidade deve ser um número inteiro, 0 ou mais.", "f-stock");
   if (Number.isNaN(min) || (min !== null && min > MAX_QUANTITY)) throw new UserError("O aviso de estoque deve ser um número inteiro.", "f-min");
   if (barcode && !/^[0-9A-Z\-.]{1,48}$/.test(barcode)) throw new UserError("Código de barras inválido. Use apenas números e letras.", "f-barcode");
-  return { n: name, e: pack, g: cat, b: barcode, v: price, q: stock, m: min };
+  const fields = { n: name, e: pack, g: cat, b: barcode, v: price, m: min };
+  if (isNew) fields.q = stock;
+  return fields;
 }
 
 function checkUnique(list, fields, code) {
   const key = normalize(fields.n + " " + fields.e);
   const dup = list.find((p) => p.c !== code && normalize(p.n + " " + (p.e || "")) === key);
-  if (dup) throw new UserError(`Já existe o produto “${dup.n}${dup.e ? " · " + dup.e : ""}” (cód. ${dup.c}).`, "f-name");
+  if (dup) throw new UserError(`Já existe o produto “${displayName(dup)}” (cód. ${dup.c}).`, "f-name");
   if (fields.b) {
     const other = list.find((p) => p.c !== code && (p.b || "").toUpperCase() === fields.b);
-    if (other) throw new UserError(`Este código de barras já está em “${other.n}”.`, "f-barcode");
+    if (other) throw new UserError(`Este código de barras já está cadastrado em “${other.n}”.`, "f-barcode");
   }
 }
 
@@ -479,63 +594,216 @@ function nextCode(list) {
 async function onSaveProduct(ev) {
   ev.preventDefault();
   if (busy) return;
+  const code = editing ? editing.c : null;
   let fields;
   try {
-    fields = readForm();
+    fields = readForm(!code);
   } catch (e) {
     formError(e.userMessage, e.field);
     return;
   }
-  const code = editing ? editing.c : null;
   setBusy(true, "pd-save", "Salvando…");
-  let savedCode = code;
   try {
-    await commitChange(editor, (catalog) => {
+    const saved = await commitChange(editor, (catalog) => {
       checkUnique(catalog.products, fields, code);
       const stamp = localStamp();
       if (code) {
         const p = catalog.products.find((x) => x.c === code);
         if (!p) throw new UserError("Este produto foi excluído em outro lugar.");
         Object.assign(p, fields, { u: stamp });
-      } else {
-        savedCode = nextCode(catalog.products);
-        catalog.products.push({ c: savedCode, ...fields, u: stamp });
+        return code;
       }
+      const newCode = nextCode(catalog.products);
+      catalog.products.push({ c: newCode, ...fields, u: stamp });
+      return newCode;
     }, `${code ? "Altera" : "Cadastra"} produto pelo site`);
     $("product-dialog").close();
-    toast(code ? `“${fields.n}” atualizado: ${formatPrice(fields.v)}.` : `“${fields.n}” cadastrado (cód. ${savedCode}).`);
+    if (!code) {
+      filter = "all";
+      $("search").value = displayName({ n: fields.n, e: fields.e });
+    }
+    render();
+    select(saved, true);
+    const shown = displayName({ n: fields.n, e: fields.e });
+    toast(code ? `“${shown}” atualizado: ${formatPrice(fields.v)}.`
+      : `“${shown}” cadastrado por ${formatPrice(fields.v)}.`);
   } catch (e) {
     formError(explainSaveError(e), e.field);
   } finally {
-    setBusy(false, "pd-save", "Salvar");
+    setBusy(false, "pd-save", "Salvar produto");
   }
 }
 
 async function onDeleteProduct() {
   if (!editing || busy) return;
   const p = editing;
-  if (!window.confirm(`Excluir “${p.n}${p.e ? " · " + p.e : ""}”?\n\nEle sai do site e do programa da loja.`)) return;
+  if (!window.confirm(`Excluir “${displayName(p)}”?\n\nEle sai do site e do programa da loja. Esta ação não pode ser desfeita.`)) return;
   setBusy(true, "pd-delete", "Excluindo…");
   try {
     await commitChange(editor, (catalog) => {
       catalog.products = catalog.products.filter((x) => x.c !== p.c);
     }, "Exclui produto pelo site");
     $("product-dialog").close();
-    toast(`“${p.n}” foi excluído.`);
+    toast(`“${displayName(p)}” foi excluído.`);
   } catch (e) {
     formError(explainSaveError(e));
   } finally {
-    setBusy(false, "pd-delete", "Excluir");
+    setBusy(false, "pd-delete", "Excluir produto");
   }
 }
 
-function setBusy(on, buttonId, label) {
-  busy = on;
-  const b = $(buttonId);
-  b.disabled = on;
-  b.textContent = label;
+/* --- entrada / saída de estoque (como no programa) */
+let stockKind = "in";
+
+function openStock(kind) {
+  const p = currentProduct();
+  if (!editor || !p) return;
+  if (kind === "out" && !(p.q > 0)) {
+    toast(`“${displayName(p)}” está esgotado. Não há o que dar saída.`, true);
+    return;
+  }
+  stockKind = kind;
+  const isIn = kind === "in";
+  $("sd-title").textContent = isIn ? "Entrada de estoque" : "Saída de estoque";
+  $("sd-name").textContent = displayName(p);
+  $("sd-info").textContent = `Cód. ${p.c}  ·  ${formatPrice(p.v)}  ·  Estoque atual: ${formatUnits(p.q || 0)}`;
+  $("f-qty-label").textContent = isIn ? "Quantidade que entrou" : "Quantidade que saiu";
+  $("sd-save").textContent = isIn ? "Confirmar entrada" : "Confirmar saída";
+  $("f-qty").value = "";
+  $("sd-error").hidden = true;
+  updateStockPreview();
+  $("stock-dialog").showModal();
+  $("f-qty").focus();
 }
 
+function stockPreview() {
+  const p = currentProduct();
+  const word = stockKind === "in" ? "entrada" : "saída";
+  const text = $("f-qty").value.trim();
+  const now = p ? p.q || 0 : 0;
+  if (!text) return { ok: false, bad: false, text: `Estoque após a ${word}: ${formatUnits(now)}` };
+  const qty = parseCount(text, false);
+  if (Number.isNaN(qty)) return { ok: false, bad: true, text: "Use apenas números inteiros." };
+  if (qty <= 0) return { ok: false, bad: true, text: "A quantidade deve ser maior que zero." };
+  if (qty > MAX_QUANTITY) return { ok: false, bad: true, text: "Quantidade muito alta. Confira o valor digitado." };
+  const after = stockKind === "in" ? now + qty : now - qty;
+  if (after < 0) return { ok: false, bad: true, text: `Não há estoque suficiente. Disponível: ${formatUnits(now)}.` };
+  return { ok: true, bad: false, qty, text: `Estoque após a ${word}: ${formatUnits(after)}` };
+}
+
+function updateStockPreview() {
+  const r = stockPreview();
+  $("sd-preview").textContent = r.text;
+  $("sd-preview").classList.toggle("bad", r.bad);
+  if (!busy) $("sd-save").disabled = !r.ok;
+}
+
+async function onSaveStock(ev) {
+  ev.preventDefault();
+  const r = stockPreview();
+  const p = currentProduct();
+  if (busy || !r.ok || !p) return;
+  const isIn = stockKind === "in";
+  const label = isIn ? "Confirmar entrada" : "Confirmar saída";
+  setBusy(true, "sd-save", "Salvando…");
+  try {
+    const after = await commitChange(editor, (catalog) => {
+      const fresh = catalog.products.find((x) => x.c === p.c);
+      if (!fresh) throw new UserError("Este produto foi excluído em outro lugar.");
+      const now = typeof fresh.q === "number" ? fresh.q : 0;
+      const next = isIn ? now + r.qty : now - r.qty;
+      if (next < 0) throw new UserError(`Não há estoque suficiente para esta saída. Disponível: ${formatUnits(now)}.`);
+      if (next > MAX_QUANTITY) throw new UserError("Quantidade muito alta. Confira o valor digitado.");
+      fresh.q = next;
+      fresh.u = localStamp();
+      return next;
+    }, `${isIn ? "Entrada" : "Saída"} de ${r.qty} un. pelo site`);
+    $("stock-dialog").close();
+    select(p.c, true);
+    toast(`${isIn ? "Entrada" : "Saída"} registrada. “${displayName(p)}” agora tem ${formatUnits(after)}.`);
+  } catch (e) {
+    $("sd-error").textContent = explainSaveError(e);
+    $("sd-error").hidden = false;
+  } finally {
+    setBusy(false, "sd-save", label);
+    updateStockPreview();
+  }
+}
+
+/* --- lista de preços para imprimir / salvar em PDF */
+function printPriceList() {
+  const box = $("printlist");
+  box.replaceChildren();
+  const head = el("div", "pl-head");
+  const logo = el("img", "pl-logo");
+  logo.src = "logo.png";
+  logo.alt = "";
+  head.append(logo);
+  const titles = el("div");
+  titles.append(el("div", "pl-store", "Bonito Fertilizantes"));
+  const now = new Date();
+  titles.append(el("div", "pl-sub", `Lista de preços  ·  ${now.toLocaleDateString("pt-BR")} às ` +
+    now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })));
+  head.append(titles);
+  box.append(head);
+
+  const groups = new Map();
+  for (const p of products) {
+    const g = p.g || "Outros produtos";
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(p);
+  }
+  const names = [...groups.keys()].sort((a, b) =>
+    (a === "Outros produtos") - (b === "Outros produtos") || a.localeCompare(b, "pt-BR"));
+  for (const g of names) {
+    box.append(el("h3", "pl-cat", g));
+    const table = el("table", "pl-table");
+    const thead = el("tr");
+    thead.append(el("th", "", "Cód."), el("th", "", "Produto"), el("th", "", "Embalagem"), el("th", "num", "Preço"));
+    table.append(thead);
+    for (const p of groups.get(g)) {
+      const tr = el("tr", statusOf(p) === "esgotado" ? "out" : "");
+      const name = el("td");
+      name.append(document.createTextNode(p.n));
+      if (statusOf(p) === "esgotado") name.append(el("span", "pl-out", "ESGOTADO"));
+      tr.append(el("td", "code", p.c), name, el("td", "", p.e || "—"), el("td", "num", formatPrice(p.v)));
+      table.append(tr);
+    }
+    box.append(table);
+  }
+  if (!products.length) box.append(el("p", "", "Nenhum produto cadastrado."));
+  box.append(el("p", "pl-foot", `${products.length} ${products.length === 1 ? "produto" : "produtos"}  ·  Preços sujeitos a alteração.`));
+  const run = () => window.print();
+  if (logo.complete) run(); else { logo.onload = run; logo.onerror = run; }
+}
+
+/* --- cópia de segurança: planilha (abre no Excel) */
+function downloadBackup() {
+  const q = (v) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows = [["Código", "Produto", "Embalagem", "Categoria", "Código de barras", "Preço", "Estoque", "Avisar quando chegar a", "Situação"]];
+  for (const p of products) {
+    const st = statusOf(p);
+    rows.push([p.c, p.n, p.e, p.g, p.b, (p.v / 100).toFixed(2).replace(".", ","),
+      typeof p.q === "number" ? p.q : "", p.m, st === "esgotado" ? "Esgotado" : st === "baixo" ? "Estoque baixo" : "Normal"]);
+  }
+  const csv = "﻿" + rows.map((r) => r.map(q).join(";")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  const d = new Date();
+  const p2 = (n) => String(n).padStart(2, "0");
+  a.href = url;
+  a.download = `preco-facil-copia-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}.csv`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast("Cópia baixada: planilha com todos os produtos, preços e estoque.");
+}
+
+/* --- ativar edição */
 function openTokenDialog() {
   $("f-token").value = "";
   $("td-error").hidden = true;
@@ -558,7 +826,7 @@ async function onSaveToken(ev) {
     await commitChange(w, (catalog) => { catalog.w = w; }, "Ativa a edição pelo site");
     $("f-token").value = "";
     $("token-dialog").close();
-    toast("Edição ativada. Toque em um produto para alterá-lo.");
+    toast("Edição ativada.");
   } catch (e) {
     err(e.message === "gh-401" ? "O GitHub não aceitou este token. Confira se copiou o token inteiro."
       : e.message === "gh-404" ? "Este token não dá acesso ao repositório bonito-precos. Gere outro marcando esse repositório."
@@ -569,6 +837,33 @@ async function onSaveToken(ev) {
 }
 
 /* -------------------------------------------------------------- início */
+function onAction(action) {
+  if (action === "new") openProduct(null, "");
+  else if (action === "print") printPriceList();
+  else if (action === "backup") downloadBackup();
+}
+
+function onListKey(e) {
+  const idx = found.findIndex((p) => p.c === selected);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (e.key === "ArrowUp" && idx <= 0) { $("search").focus(); return; }
+    const next = found[Math.min(found.length - 1, Math.max(0, idx + (e.key === "ArrowDown" ? 1 : -1)))];
+    if (next) select(next.c, true);
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    openProduct(selected);
+  } else if (e.key === "+") {
+    e.preventDefault();
+    openStock("in");
+  } else if (e.key === "-") {
+    e.preventDefault();
+    openStock("out");
+  } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    $("search").focus();
+  }
+}
+
 async function init() {
   if (!window.crypto || !crypto.subtle) {
     showStatus("Este navegador é muito antigo para abrir o catálogo com segurança. Use Chrome, Edge, Firefox ou Safari atualizados.");
@@ -577,16 +872,43 @@ async function init() {
   $("login-form").addEventListener("submit", onLogin);
   $("logout").addEventListener("click", logout);
   $("search").addEventListener("input", render);
-  $("search").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.target.value = ""; render(); } });
-  $("new-product").addEventListener("click", () => openProduct(null));
+  $("search").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.target.value = ""; render(); }
+    else if (e.key === "ArrowDown" && selected) { e.preventDefault(); select(selected, true); }
+    else if (e.key === "Enter" && selected) { e.preventDefault(); select(selected, true); }
+  });
+  document.querySelectorAll("[data-action]").forEach((b) => b.addEventListener("click", () => onAction(b.dataset.action)));
+  document.querySelectorAll(".stat").forEach((b) => b.addEventListener("click", () => {
+    // Como no programa: o indicador ativo volta para o catálogo completo.
+    filter = b.dataset.filter === filter ? "all" : b.dataset.filter;
+    if (b.dataset.filter === "all") $("search").value = "";
+    render();
+  }));
+  const list = $("results");
+  list.addEventListener("click", (e) => {
+    const li = e.target.closest(".row");
+    if (li) select(li.dataset.code, false);
+  });
+  list.addEventListener("dblclick", (e) => {
+    const li = e.target.closest(".row");
+    if (li) openProduct(li.dataset.code);
+  });
+  list.addEventListener("keydown", onListKey);
+  $("empty-btn").addEventListener("click", () => openProduct(null, $("search").value));
+  $("btn-in").addEventListener("click", () => openStock("in"));
+  $("btn-out").addEventListener("click", () => openStock("out"));
+  $("btn-edit").addEventListener("click", () => openProduct(selected));
   $("enable-edit").addEventListener("click", openTokenDialog);
   $("product-form").addEventListener("submit", onSaveProduct);
   $("pd-cancel").addEventListener("click", () => $("product-dialog").close());
   $("pd-delete").addEventListener("click", onDeleteProduct);
+  $("stock-form").addEventListener("submit", onSaveStock);
+  $("f-qty").addEventListener("input", updateStockPreview);
+  $("sd-cancel").addEventListener("click", () => $("stock-dialog").close());
   $("token-form").addEventListener("submit", onSaveToken);
   $("td-cancel").addEventListener("click", () => $("token-dialog").close());
-  for (const d of ["product-dialog", "token-dialog"]) {
-    $(d).addEventListener("cancel", (e) => { if (busy) e.preventDefault(); });
+  for (const d of document.querySelectorAll("dialog")) {
+    d.addEventListener("cancel", (e) => { if (busy) e.preventDefault(); });
   }
 
   session = readSession();

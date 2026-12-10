@@ -6,9 +6,9 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.github.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://api.github.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" content="#103D30">
-  <title>Bonito Fertilizantes · Consulta de preços</title>
+  <title>Bonito Fertilizantes · Preço Fácil</title>
   <link rel="icon" href="logo.png">
   <link rel="apple-touch-icon" href="logo.png">
   <link rel="stylesheet" href="style.css">
@@ -20,10 +20,21 @@
       <img src="logo.png" alt="" class="logo" width="44" height="44">
       <div>
         <div class="store">Bonito Fertilizantes</div>
-        <div class="sub">Consulta de preços</div>
+        <div class="sub">Preço Fácil · consulta de preços e estoque</div>
       </div>
     </div>
-    <button id="logout" class="ghost" type="button" hidden>Sair</button>
+    <div class="head-actions" id="head-actions" hidden>
+      <button class="ghost wide-only" type="button" data-action="print" title="Lista de preços para imprimir ou salvar em PDF">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg>
+        <span>Lista de preços (PDF)</span>
+      </button>
+      <button class="ghost wide-only" type="button" data-action="backup" title="Baixar uma planilha com todos os produtos">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>
+        <span>Cópia de segurança</span>
+      </button>
+      <button class="ivory wide-only edit-only" type="button" data-action="new">+ Cadastrar produto</button>
+      <button id="logout" class="ghost" type="button">Sair</button>
+    </div>
   </header>
 
   <main>
@@ -39,31 +50,66 @@
         <p id="login-error" class="error" role="alert" hidden></p>
         <button id="login-btn" class="primary" type="submit">Entrar</button>
       </form>
-      <p class="fine">Os preços são guardados criptografados e só abrem com usuário e senha válidos.</p>
+      <p class="fine">Os dados são guardados criptografados e só abrem com usuário e senha válidos.</p>
     </section>
 
     <!-- Catálogo -->
     <section id="catalog" hidden>
-      <div class="searchbox">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4 20.5 20.5"/></svg>
-        <input id="search" type="search" placeholder="Buscar por produto ou código" autocomplete="off"
-               spellcheck="false" aria-label="Buscar produto">
+      <div class="mobile-actions">
+        <button class="accent edit-only" type="button" data-action="new">+ Cadastrar produto</button>
+        <button type="button" data-action="print">Lista de preços</button>
+        <button type="button" data-action="backup">Cópia</button>
       </div>
-      <div class="meta">
-        <span id="count"></span>
-        <span id="updated" class="muted"></span>
-        <span class="tools">
-          <button id="enable-edit" class="small" type="button" hidden>Ativar edição</button>
-          <button id="new-product" class="small accent" type="button" hidden>+ Novo produto</button>
-        </span>
-      </div>
-      <p id="edit-hint" class="hint" hidden>Toque em um produto para alterar preço, estoque ou dados.</p>
-      <div class="card list">
-        <div class="list-head" aria-hidden="true">
-          <span>Produto</span><span>Embalagem</span><span class="right">Preço</span>
+
+      <div class="query">
+        <div class="searchbox">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4 20.5 20.5"/></svg>
+          <input id="search" type="search" placeholder="Buscar por produto, código ou código de barras" autocomplete="off"
+                 spellcheck="false" aria-label="Buscar produto">
         </div>
-        <ul id="results"></ul>
-        <div id="empty" class="empty" hidden></div>
+        <div class="stats" role="group" aria-label="Filtrar por estoque">
+          <button class="stat" type="button" data-filter="all" aria-pressed="true" title="Mostrar o catálogo completo">
+            <span class="stat-icon all"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg></span>
+            <span><b id="n-all">0</b><small>Produtos</small></span>
+          </button>
+          <button class="stat" type="button" data-filter="baixo" aria-pressed="false" title="Mostrar só os produtos com estoque baixo">
+            <span class="stat-icon low"><svg viewBox="0 0 24 24"><path d="M12 4 21 19H3z"/><path d="M12 10v4M12 16.5v.5"/></svg></span>
+            <span><b id="n-low">0</b><small>Estoque baixo</small></span>
+          </button>
+          <button class="stat" type="button" data-filter="esgotado" aria-pressed="false" title="Mostrar só os produtos esgotados">
+            <span class="stat-icon out"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/></svg></span>
+            <span><b id="n-out">0</b><small>Esgotados</small></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="card list">
+        <div class="list-title">
+          <h2>Catálogo de produtos</h2>
+          <span id="count" class="muted"></span>
+          <span id="updated" class="muted updated"></span>
+        </div>
+        <div class="list-head" aria-hidden="true">
+          <span>Produto</span><span>Embalagem</span><span class="right">Estoque</span><span class="right">Preço</span>
+        </div>
+        <ul id="results" role="listbox" aria-label="Produtos"></ul>
+        <div id="empty" class="empty" hidden>
+          <p id="empty-title" class="empty-title"></p>
+          <p id="empty-text"></p>
+          <button id="empty-btn" class="accent" type="button" hidden></button>
+        </div>
+      </div>
+
+      <div class="actionbar" id="actionbar">
+        <div class="sel">
+          <div id="sel-name" class="sel-name">Nenhum produto selecionado</div>
+          <div id="sel-detail" class="sel-detail muted">Selecione um item da lista para dar entrada, saída ou editar.</div>
+        </div>
+        <div class="sel-buttons edit-only">
+          <button id="btn-in" type="button" class="in" disabled>+ Entrada</button>
+          <button id="btn-out" type="button" class="out" disabled>− Saída</button>
+          <button id="btn-edit" type="button" class="accent" disabled>Editar</button>
+        </div>
       </div>
     </section>
 
@@ -75,10 +121,10 @@
   <!-- Cadastro / edição de produto -->
   <dialog id="product-dialog" class="sheet" aria-labelledby="pd-title">
     <form id="product-form" method="dialog" novalidate>
-      <h2 id="pd-title">Novo produto</h2>
+      <h2 id="pd-title">Cadastrar produto</h2>
       <p id="pd-sub" class="muted small-text"></p>
       <label for="f-name">Nome do produto</label>
-      <input id="f-name" maxlength="120" autocomplete="off" required>
+      <input id="f-name" maxlength="120" autocomplete="off" placeholder="Ex.: Fertilizante NPK 10-10-10" required>
       <div class="grid2">
         <div>
           <label for="f-pack">Embalagem</label>
@@ -86,33 +132,53 @@
         </div>
         <div>
           <label for="f-cat">Categoria</label>
-          <input id="f-cat" maxlength="60" autocomplete="off" list="cats">
+          <input id="f-cat" maxlength="60" autocomplete="off" placeholder="Opcional" list="cats">
         </div>
         <div>
           <label for="f-price">Preço de venda (R$)</label>
           <input id="f-price" inputmode="decimal" autocomplete="off" placeholder="0,00" required>
         </div>
         <div>
-          <label for="f-stock">Estoque (unidades)</label>
+          <label for="f-stock" id="f-stock-label">Quantidade em estoque</label>
           <input id="f-stock" inputmode="numeric" autocomplete="off" placeholder="0">
         </div>
         <div>
           <label for="f-min">Avisar quando chegar a</label>
-          <input id="f-min" inputmode="numeric" autocomplete="off" placeholder="Opcional">
+          <input id="f-min" inputmode="numeric" autocomplete="off" placeholder="Ex.: 5">
         </div>
         <div>
           <label for="f-barcode">Código de barras</label>
           <input id="f-barcode" maxlength="48" autocomplete="off" placeholder="Opcional">
         </div>
       </div>
+      <p id="f-stock-hint" class="hint" hidden>Para mudar o estoque, use os botões Entrada e Saída.</p>
       <datalist id="packs"></datalist>
       <datalist id="cats"></datalist>
       <p id="pd-error" class="error" role="alert" hidden></p>
       <div class="actions">
-        <button id="pd-delete" class="danger" type="button" hidden>Excluir</button>
+        <button id="pd-delete" class="danger" type="button" hidden>Excluir produto</button>
         <span class="spacer"></span>
         <button id="pd-cancel" type="button">Cancelar</button>
-        <button id="pd-save" class="accent" type="submit">Salvar</button>
+        <button id="pd-save" class="accent" type="submit">Salvar produto</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Entrada / saída de estoque -->
+  <dialog id="stock-dialog" class="sheet narrow" aria-labelledby="sd-title">
+    <form id="stock-form" method="dialog" novalidate>
+      <h2 id="sd-title">Entrada de estoque</h2>
+      <p id="sd-name" class="sd-name"></p>
+      <p id="sd-info" class="muted small-text"></p>
+      <hr>
+      <label for="f-qty" id="f-qty-label">Quantidade que entrou</label>
+      <input id="f-qty" class="qty" inputmode="numeric" autocomplete="off" placeholder="0">
+      <p id="sd-preview" class="preview"></p>
+      <p id="sd-error" class="error" role="alert" hidden></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button id="sd-cancel" type="button">Cancelar</button>
+        <button id="sd-save" class="accent" type="submit" disabled>Confirmar entrada</button>
       </div>
     </form>
   </dialog>
@@ -139,6 +205,14 @@
       </div>
     </form>
   </dialog>
+
+  <div id="enable-bar" class="enable-bar" hidden>
+    A edição pelo site ainda não foi ativada.
+    <button id="enable-edit" class="small accent" type="button">Ativar edição</button>
+  </div>
+
+  <!-- Lista de preços (só aparece na impressão / PDF) -->
+  <section id="printlist" class="printlist" aria-hidden="true"></section>
 
   <div id="toast" class="toast" role="status" hidden></div>
 </body>
