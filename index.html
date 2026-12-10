@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#103D30">
+  <title>Bonito Fertilizantes · Consulta de preços</title>
+  <link rel="icon" href="logo.png">
+  <link rel="apple-touch-icon" href="logo.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="logo.png" alt="" class="logo" width="44" height="44">
+      <div>
+        <div class="store">Bonito Fertilizantes</div>
+        <div class="sub">Consulta de preços</div>
+      </div>
+    </div>
+    <button id="logout" class="ghost" type="button" hidden>Sair</button>
+  </header>
+
+  <main>
+    <!-- Login -->
+    <section id="login" class="card login" hidden>
+      <h1>Entrar</h1>
+      <p class="muted">Acesso restrito à equipe da loja.</p>
+      <form id="login-form" autocomplete="on" novalidate>
+        <label for="user">Usuário</label>
+        <input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        <label for="pass">Senha</label>
+        <input id="pass" name="password" type="password" autocomplete="current-password" required>
+        <p id="login-error" class="error" role="alert" hidden></p>
+        <button id="login-btn" class="primary" type="submit">Entrar</button>
+      </form>
+      <p class="fine">Os preços são guardados criptografados e só abrem com usuário e senha válidos.</p>
+    </section>
+
+    <!-- Catálogo -->
+    <section id="catalog" hidden>
+      <div class="searchbox">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4 20.5 20.5"/></svg>
+        <input id="search" type="search" placeholder="Buscar por produto ou código" autocomplete="off"
+               spellcheck="false" aria-label="Buscar produto">
+      </div>
+      <div class="meta">
+        <span id="count"></span>
+        <span id="updated" class="muted"></span>
+      </div>
+      <div class="card list">
+        <div class="list-head" aria-hidden="true">
+          <span>Produto</span><span>Embalagem</span><span class="right">Preço</span>
+        </div>
+        <ul id="results"></ul>
+        <div id="empty" class="empty" hidden></div>
+      </div>
+    </section>
+
+    <section id="status" class="card status" hidden>
+      <p id="status-text"></p>
+    </section>
+  </main>
+</body>
+</html>
